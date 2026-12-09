@@ -8,6 +8,7 @@ import (
 	"transok/backend/utils/mdns/handlers"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,151 +21,183 @@ const (
 	allURLRoute
 )
 
-// App 是窗口的状态：视图每帧从它重建，所以这里只放数据、widget state
-// 和 ui.Handle，绝不放 ui.Element。
+// App 是窗口的状态：视图只构建一次，能变的都放在 signal 里，
+// 元素本身只用于在 handler 里操作（聚焦、滚动）。
 type App struct {
-	win       *mygo.Window
-	dark      bool
-	themeInit bool
-	page      route
+	win  *mygo.Window
+	dark *ui.Signal[bool]
 
 	appInfo   map[string]string
-	copiedURL string
-	copiedAt  time.Time
-	scroll    ui.ScrollState
-	port      string
-	device    string
+	page      *ui.Signal[route]
+	copiedURL *ui.Signal[string]
+	scroll    *ui.ScrollState
+	port      *ui.Signal[string]
+	device    *ui.Signal[string]
 	captcha   string
-	language  string
+	language  *ui.Signal[string]
 
-	files []services.FileInfo
-	share bool
+	files *ui.Signal[[]services.FileInfo]
+	share *ui.Signal[bool]
 
 	applied     string
-	devices     []handlers.DiscoverDevice
-	deviceList  ui.ListState
+	devices     *ui.Signal[[]handlers.DiscoverDevice]
 	devicesOnce sync.Once
 
-	selectMode bool
-	selected   map[string]bool
-	deleteAsk  bool
+	dragging *ui.Signal[bool]
 
-	shareOpen     bool
-	qrOpen        bool
+	selectMode *ui.Signal[bool]
+	selected   *ui.Set[string]
+	deleteAsk  *ui.Signal[bool]
+
+	shareOpen     *ui.Signal[bool]
+	qrOpen        *ui.Signal[bool]
 	qrURL         string
 	qrImage       *ui.Bitmap
-	captchaOpen   bool
-	captchaDigits []string
-	captchaInputs [captchaLength]ui.Handle
-	focusReset    bool
+	captchaOpen   *ui.Signal[bool]
+	captchaDigits [captchaLength]*ui.Signal[string]
+	captchaInputs [captchaLength]ui.Element
 
-	noteOpen  bool
+	noteOpen  *ui.Signal[bool]
 	noteID    string
-	noteDraft string
-	noteInput ui.Handle
+	noteDraft *ui.Signal[string]
 
-	textOpen    bool
-	textNew     bool
-	textID      string
-	textName    string
-	textDraft   string
-	textTitle   ui.Handle
-	textContent ui.Handle
+	textOpen  *ui.Signal[bool]
+	textNew   bool
+	textID    string
+	textName  *ui.Signal[string]
+	textDraft *ui.Signal[string]
 }
 
 // New 读取已持久化的状态，视图第一帧就能显示正确的内容。
 func New() *App {
 	app := &App{
-		appInfo:       services.System().GetAppInfo(),
-		captchaDigits: make([]string, captchaLength),
-		selected:      map[string]bool{},
+		dark:        ui.NewSignal(false),
+		appInfo:     services.System().GetAppInfo(),
+		page:        ui.NewSignal(homeRoute),
+		copiedURL:   ui.NewSignal(""),
+		scroll:      ui.NewScrollState(),
+		port:        ui.NewSignal("9482"),
+		device:      ui.NewSignal("transok"),
+		language:    ui.NewSignal(mygo.App.Locale()),
+		files:       ui.NewSignalFunc([]services.FileInfo(nil), nil),
+		share:       ui.NewSignal(false),
+		devices:     ui.NewSignalFunc([]handlers.DiscoverDevice(nil), nil),
+		dragging:    ui.NewSignal(false),
+		selectMode:  ui.NewSignal(false),
+		selected:    ui.NewSet[string](),
+		deleteAsk:   ui.NewSignal(false),
+		shareOpen:   ui.NewSignal(false),
+		qrOpen:      ui.NewSignal(false),
+		captchaOpen: ui.NewSignal(false),
+		noteOpen:    ui.NewSignal(false),
+		noteDraft:   ui.NewSignal(""),
+		textOpen:    ui.NewSignal(false),
+
+		textName:  ui.NewSignal(""),
+		textDraft: ui.NewSignal(""),
 	}
 
-	app.port = "9482"
+	for i := range app.captchaDigits {
+		app.captchaDigits[i] = ui.NewSignal("")
+	}
+
 	if port, ok := services.Storage().Get("port"); ok {
-		app.port = port.(string)
+		app.port.Set(port.(string))
 	}
 	if share, ok := services.Storage().Get("is-share"); ok {
-		app.share = share.(bool)
+		app.share.Set(share.(bool))
 	}
-	app.device = "transok"
 	if uname, ok := services.Storage().Get("uname"); ok {
 		if name, ok := uname.(string); ok {
-			app.device = name
+			app.device.Set(name)
 		}
 	}
-	app.files = services.File().GetShareList()
+	app.files.Set(services.File().GetShareList())
 	app.captcha = services.Share().GetCaptcha()
 	return app
 }
 
 func (a *App) Attach(win *mygo.Window) {
 	a.win = win
-	a.language, a.applied = mygo.App.Locale(), mygo.App.Locale()
+	a.dark.Set(mygo.Theme.IsDark())
+	a.applied = mygo.App.Locale()
 	a.watchDevices()
+	// 元素没接住的落点（浮层之上）由窗口兜底。
+	win.OnFileDrop(func(e *mygo.FileDropEvent) { a.addPaths(e.Paths) })
 }
 
-func (a *App) View(c *ui.Context) {
-	if !a.themeInit {
-		a.dark, a.themeInit = c.Theme().Dark, true
-	}
-	a.syncLanguage()
-	c.SetTheme(Theme(PaletteFor(a.dark)))
+func (a *App) View() {
+	c := ui.Current()
+	c.Root().OnFileDrop(a.addPaths).OnFileDragOver(a.dragging.Set)
+	ui.Watch(a.language.Get, func(tag, _ string) {
+		if tag == "" || a.applied == "" || tag == a.applied {
+			return
+		}
+		a.applied = tag
+		// 改语言会让视图重新构建，放到这一轮之后再做。
+		c.Post(func() { mygo.App.SetLocale(tag) })
+	})
+	a.root()
+}
 
+// root 按深浅色重建整棵界面：调色板换成另一套时要重算所有颜色。
+func (a *App) root() {
+	c := ui.Current()
+	ui.DynamicOn(a.dark.Get, func(dark bool) {
+		p := PaletteFor(dark)
+		c.SetTheme(Theme(p))
+		a.content(p)
+	})
+}
+
+func (a *App) content(p Palette) {
 	// 内容与 Overlay 共用窗口根节点，图标等覆盖层子元素也能沿祖先链找到拖放目标。
-	root := c.Root()
-	if paths := root.DroppedFiles(); len(paths) > 0 {
-		a.addPaths(paths)
-	}
-	dragging := root.FileDragOver()
-
-	ui.Column(c).Fill().Children(func() {
+	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+	root.Children(func() {
 		// 顶部原本是系统标题栏的区域：整条都能拖动窗口，双击则缩放/最小化。
-		ui.Box(c).FillWidth().Height(a.titleBarStrip(c)).DragWindow()
-		ui.Column(c).Grow(1).Children(func() {
-			// 关键值按页区分：切页时新页淡入上移，旧页淡出，像共享轴转场。
-			ui.Column(c).Key(a.page).Fill().Transition(pageMotion).Children(func() {
-				switch a.page {
-				case settingsRoute:
-					a.settings(c)
-				case discoverRoute:
-					a.discover(c)
-				case allURLRoute:
-					a.allURLs(c)
-				default:
-					a.home(c)
-				}
+		ui.Box().Style(s.Width(s.Fill), s.Height(a.titleBarStrip())).DragWindow()
+		ui.Column().Style(s.Grow(1)).Children(func() {
+			// 切页时新页淡入上移，旧页淡出，像共享轴转场。
+			ui.DynamicOn(a.page.Get, func(r route) {
+				page := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill),
+					ui.Animate(pageTransition),
+					s.Enter(s.Opacity(0), s.Y(10)),
+					s.Exit(s.Opacity(0), s.Y(-8)))
+				page.Children(func() {
+					switch r {
+					case settingsRoute:
+						a.settings(p)
+					case discoverRoute:
+						a.discover(p)
+					case allURLRoute:
+						a.allURLs(p)
+					default:
+						a.home(p)
+					}
+				})
 			})
 		})
 	})
 
-	a.dropGlow(c, dragging)
+	a.dropGlow(p)
 }
 
-// pageMotion 是页面之间的转场：进来时从下方淡入，离开时向上淡出。
-var pageMotion = ui.ElementTransition{
-	Duration:     200 * time.Millisecond,
+// pageTransition 是页面之间的转场：进来时从下方淡入，离开时向上淡出。
+var pageTransition = &ui.Transition{
+	Animation:    ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut},
 	ExitDuration: 140 * time.Millisecond,
-	Enter:        &ui.Motion{Y: 10},
-	Exit:         &ui.Motion{Y: -8},
+	Colors:       true,
+	Opacity:      true,
+	Pose:         true,
 }
 
 // titleBarStrip 是留给窗口按钮的那条空白带，再加上一点呼吸。
-func (a *App) titleBarStrip(c *ui.Context) float32 {
-	h := c.TitleBar().Height + 6
+func (a *App) titleBarStrip() float32 {
+	h := ui.Current().TitleBar().Peek().Height + 6
 	if h < 34 {
 		h = 34
 	}
 	return h
-}
-
-// syncLanguage 把选择器里的语言应用到 App，只在真的换了以后切。
-func (a *App) syncLanguage() {
-	if a.language == "" || a.language == a.applied {
-		return
-	}
-	a.applied = a.language
-	mygo.App.SetLocale(a.language)
 }
 
 // languages 是 locales/ 里提供的语言，与目录文件保持一致。
@@ -172,12 +205,12 @@ var languages = []string{"en", "zh-Hans", "zh-Hant", "ja"}
 
 // SetDark 跟随系统外观，主题换了要重画。
 func (a *App) SetDark(dark bool) {
-	if a.dark == dark {
+	if a.dark.Peek() == dark {
 		return
 	}
 	if a.win == nil {
-		a.dark = dark
+		a.dark.Set(dark)
 		return
 	}
-	a.win.Update(func() { a.dark = dark })
+	a.win.Update(func() { a.dark.Set(dark) })
 }

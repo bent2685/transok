@@ -11,7 +11,7 @@ import (
 	"transok/desktop"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater/native"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,7 +32,7 @@ func main() {
 	mdns.GetDispatcher().Subscribe(mdns_handlers.GetDiscoverHandler())
 	mdns.GetDispatcher().Subscribe(mdns_handlers.NewPingHandler())
 
-	mygo.Use(native.Plugin)
+	mygo.Use(updater.Plugin)
 
 	application := desktop.New()
 

@@ -9,6 +9,7 @@ import (
 	"transok/locales"
 
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/google/uuid"
 )
@@ -16,232 +17,242 @@ import (
 // homeHeaderHeight 是标题区预留的高度：内容从这里开始，标题绝对定位在上面。
 const homeHeaderHeight float32 = 58
 
-func (a *App) home(c *ui.Context) {
-	p := a.palette()
-
+func (a *App) home(p Palette) {
 	// 内容整页滚动，顶部留出比标题更高的边距，滚上来的内容会沉到标题下方。
-	ui.Scroll(c).Grow(1).Scrollbars(false).TrackScroll(&a.scroll).Children(func() {
-		ui.Column(c).FillWidth().Padding(homeHeaderHeight, 16, 0, 16).Children(func() {
-			a.dropArea(c, p)
-			spacer(c, 18)
-			a.filesHeader(c, p)
-			spacer(c, 14)
-			a.filesList(c, p)
+	ui.ScrollView().Style(s.Grow(1)).Scrollbars(false).TrackScroll(a.scroll).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(homeHeaderHeight, 16, 0, 16)).Children(func() {
+			a.dropArea(p)
+			spacer(18)
+			a.filesHeader(p)
+			spacer(14)
+			a.filesList(p)
 		})
-		spacer(c, 130)
+		spacer(130)
 	})
 
 	// 标题绝对定位在最上层，容器本身是一层从实心到透明的渐变，
 	// 内容滚过时就像沉进背景里。
-	ui.Overlay(c, func() {
-		band := ui.Column(c).Absolute().Left(0).Right(0).Top(0).
-			Height(homeHeaderHeight + 26)
+	ui.Overlay(func() {
+		band := ui.Column().Style(
+			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0),
+			s.Height(homeHeaderHeight+26),
+		)
 		// 滚起来之后头部整块变实，文案不会和按钮叠在一起；回到顶部再淡回去。
-		scrolled := clamp01(a.scroll.Y / 24)
-		band.LinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-			{Color: withAlpha(p.Canvas, 1), At: 0},
-			{Color: withAlpha(p.Canvas, 1), At: 0.72 + 0.1*scrolled},
-			{Color: withAlpha(p.Canvas, 0.6*scrolled), At: 0.86 + 0.06*scrolled},
-			{Color: withAlpha(p.Canvas, 0), At: 1},
-		}})
+		band.Style(s.Dynamic(func() s.Attr {
+			scrolled := clamp01(a.scroll.Y() / 24)
+			return ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+				{Color: withAlpha(p.Canvas, 1), At: 0},
+				{Color: withAlpha(p.Canvas, 1), At: 0.72 + 0.1*scrolled},
+				{Color: withAlpha(p.Canvas, 0.6*scrolled), At: 0.86 + 0.06*scrolled},
+				{Color: withAlpha(p.Canvas, 0), At: 1},
+			}})
+		}))
 		band.Children(func() {
-			ui.Column(c).FillWidth().Padding(0, 16).Children(func() {
-				if c.TitleBar().Height > 0 {
-					ui.Box(c).FillWidth().Height(a.titleBarStrip(c)).DragWindow()
+			ui.Column().Style(s.Width(s.Fill), s.Padding(0, 16)).Children(func() {
+				if ui.Current().TitleBar().Peek().Height > 0 {
+					ui.Box().Style(s.Width(s.Fill), s.Height(a.titleBarStrip())).DragWindow()
 				}
-				a.homeHeader(c, p)
+				a.homeHeader(p)
 			})
 		})
 	})
 
-	ui.Overlay(c, func() {
+	ui.Overlay(func() {
 		// 底部渐隐：列表滚到按钮下方时被吃掉，落点深色纯黑、浅色纯白。
-		fade := ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(150).PassThrough()
+		fade := ui.Box().Style(
+			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(150),
+		).PassThrough(true)
 
 		// 分享中这层逐渐透出橄榄色，像是从底部往上打的光。
-		on := clamp01(fade.AnimateTo("share-glow", boolFloat(a.share), ui.Animation{
+		glowOn := ui.AnimateTo(func() float32 { return boolFloat(a.share.Get()) }, ui.Animation{
 			Duration:  700 * time.Millisecond,
 			Ease:      ui.EaseOut,
 			NonMotion: true,
+		})
+		fade.Style(s.Dynamic(func() s.Attr {
+			on := clamp01(glowOn.Get())
+			return ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+				{Color: withAlpha(p.Canvas, 0), At: 0},
+				{Color: withAlpha(p.Canvas.Mix(p.Accent, 0.10*on), 0.92), At: 0.5},
+				{Color: withAlpha(p.Fade.Mix(p.Accent, 0.20*on), 1), At: 1},
+			}})
 		}))
-		fade.LinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-			{Color: withAlpha(p.Canvas, 0), At: 0},
-			{Color: withAlpha(p.Canvas.Mix(p.Accent, 0.10*on), 0.92), At: 0.5},
-			{Color: withAlpha(p.Fade.Mix(p.Accent, 0.20*on), 1), At: 1},
-		}})
 
-		if on > 0.01 {
-			glow := ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(260).PassThrough()
-			glow.RadialGradient(ui.RadialGradient{
-				Center: ui.Point{X: 0.5, Y: 1},
-				Radius: 230,
-				Stops: []ui.GradientStop{
-					{Color: withAlpha(p.Accent, 0.17*on), At: 0},
-					{Color: withAlpha(p.Accent, 0.06*on), At: 0.5},
-					{Color: withAlpha(p.Accent, 0), At: 1},
-				},
+		ui.Show(func() bool { return glowOn.Get() > 0.01 }, func() {
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(260),
+				s.Dynamic(func() s.Attr {
+					on := clamp01(glowOn.Get())
+					return ui.GradientFill(ui.RadialGradient{
+						Center: ui.Point{X: 0.5, Y: 1},
+						Radius: 230,
+						Stops: []ui.GradientStop{
+							{Color: withAlpha(p.Accent, 0.17*on), At: 0},
+							{Color: withAlpha(p.Accent, 0.06*on), At: 0.5},
+							{Color: withAlpha(p.Accent, 0), At: 1},
+						},
+					})
+				}),
+			).PassThrough(true)
+		})
+
+		ui.Row().Style(
+			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(26), s.Justify(s.Center),
+		).OnFileDragOver(a.dragging.Set).Children(func() {
+			ui.Show(a.selectMode, func() {
+				a.selectBar(p)
+			}, func() {
+				a.shareButton(p)
 			})
-		}
-
-		ui.Row(c).Absolute().Left(0).Right(0).Bottom(26).Justify(ui.Center).Children(func() {
-			if a.selectMode {
-				a.selectBar(c, p)
-				return
-			}
-			a.shareButton(c, p)
 		})
 	})
 
 	// 抽屉常驻构建，关闭时靠 Exit 动画退场。
-	a.captchaDrawer(c, p)
-	// 弹窗常驻构建，关闭时靠 Exit 动画退场。
-	a.noteDrawer(c, p)
-	a.pureTextDrawer(c, p)
-	a.shareDrawer(c, p)
-	a.deleteDrawer(c, p)
-	a.qrDrawer(c, p)
+	a.captchaDrawer(p)
+	a.noteDrawer(p)
+	a.pureTextDrawer(p)
+	a.shareDrawer(p)
+	a.deleteDrawer(p)
+	a.qrDrawer(p)
 }
 
-func (a *App) homeHeader(c *ui.Context, p Palette) {
-	header := ui.Row(c).AlignItems(ui.Center).DragWindow()
+func (a *App) homeHeader(p Palette) {
+	header := ui.Row().Style(s.Align(s.Center)).DragWindow()
 	header.Children(func() {
-		ui.Column(c).Grow(1).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(9).Children(func() {
+		ui.Column().Style(s.Grow(1)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(9)).Children(func() {
 				if icon := appIcon(); icon != nil {
-					ui.Image(c, icon).Size(36, 36).Fit(ui.Cover).Radius(9)
+					ui.Image(icon).Fit(ui.Cover).Style(s.Width(36), s.Height(36), s.Radius(9))
 				}
-				ui.Row(c).AlignItems(ui.End).Gap(4).Children(func() {
-					ui.Text(c, a.appInfo["name"]).FontSize(27).FontWeight(800).LetterSpacing(-1.2)
-					ui.Box(c).Size(5, 5).Radius(1).Background(p.Accent).Margin(0, 0, 5, 0)
+				ui.Row().Style(s.Align(s.End), s.Gap(4)).Children(func() {
+					ui.Text(a.appInfo["name"]).Style(s.FontSize(27), s.FontWeight(800), s.LetterSpacing(-1.2))
+					ui.Box().Style(s.Width(5), s.Height(5), s.Radius(1), s.Background(p.Accent), s.Margin(0, 0, 5, 0))
 				})
 			})
 		})
-		glassGroup(c, p).Children(func() {
-			glassSegment(c, p, "device-desktop-search", func() { a.page = discoverRoute })
-			glassSegment(c, p, "share", func() { a.shareOpen = true })
-			glassSegment(c, p, "settings", func() { a.page = settingsRoute })
+		glassGroup().Children(func() {
+			glassSegment(p, "device-desktop-search", func() { a.page.Set(discoverRoute) })
+			glassSegment(p, "share", func() { a.shareOpen.Set(true) })
+			glassSegment(p, "settings", func() { a.page.Set(settingsRoute) })
 		})
 	})
 }
 
 // dropArea 接住从系统拖进来的文件与文件夹，也提供选择入口。
-func (a *App) dropArea(c *ui.Context, p Palette) {
+func (a *App) dropArea(p Palette) {
 	// 整块也能点，点了直接开系统的多选文件对话框。
-	area := ui.ButtonBase(c).Height(132).Radius(12).Center().
-		Background(p.Surface).BorderWidth(1).BorderStyle(ui.BorderDashed).
-		BorderColor(p.Border).Cursor(ui.CursorPointer).
-		OnClick(func() { a.addPaths(services.File().SelectFiles()) })
-	hovered := area.Hovered()
-	if hovered {
-		area.BorderColor(ui.RGBA(124, 126, 44, 0.45))
-	}
-	if c.Root().FileDragOver() {
-		area.BorderColor(p.Accent).Background(ui.RGBA(124, 126, 44, 0.10))
-	}
+	area := ui.ButtonBase().Style(
+		s.Height(132), s.Radius(12), s.Align(s.Center), s.Justify(s.Center),
+		s.Background(p.Surface), s.BorderWidth(1), s.BorderStyle(s.Dashed),
+		s.BorderColor(p.Border), s.Cursor(s.CursorPointer),
+		s.Hover(s.BorderColor(s.RGBA(124, 126, 44, 0.45))),
+		s.When(a.dragging, s.BorderColor(p.Accent), s.Background(s.RGBA(124, 126, 44, 0.10))),
+	).OnClick(func() { a.addPaths(services.File().SelectFiles()) })
 
 	// ButtonBase 是横向排布，里面再放一列，三个元素才能换行居中。
 	area.Children(func() {
-		ui.Column(c).Gap(8).Center().PassThrough().Children(func() {
+		ui.Column().Style(s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(func() {
 			// 深色用液态玻璃；浅色下玻璃与白底糊在一起，改成灰色实底。按下由外层整块接住。
-			pill := ui.Row(c).Height(34).Padding(0, 16).Radius(11).PassThrough()
-			switch {
-			case p.Dark:
+			pill := ui.Row().Style(s.Height(34), s.Padding(0, 16), s.Radius(11)).PassThrough(true)
+			if p.Dark {
 				pill.Material(glass.Glass{})
-				if hovered {
-					pill.Background(glassLift(p, 0.08))
-				}
-			case hovered:
-				pill.Background(p.Pressed)
-			default:
-				pill.Background(p.SurfaceHover)
+				pill.Style(s.Hover(s.Background(glassLift(p, 0.08))))
+			} else {
+				pill.Style(s.Background(p.SurfaceHover), s.Hover(s.Background(p.Pressed)))
 			}
 			pill.Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, icon("plus")).FontSize(14).TextColor(p.Text)
-					ui.Text(c, locales.HomeUploadButton()).FontSize(12.5).FontWeight(600).
-						TextColor(p.Text).SingleLine()
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Icon(icon("plus")).Style(s.FontSize(14), s.TextColor(p.Text))
+					ui.Text(locales.HomeUploadButton()).Style(s.FontSize(12.5), s.FontWeight(600),
+						s.TextColor(p.Text), s.SingleLine(true))
 				})
 			})
 
-			ui.Text(c, locales.HomeDropHint()).FontSize(13.5).FontWeight(700).
-				TextColor(p.Text).TextAlign(ui.Center)
-			ui.Text(c, locales.HomeNoLimit()).FontSize(11.5).TextColor(p.Muted).
-				TextAlign(ui.Center)
+			ui.Text(locales.HomeDropHint()).Style(s.FontSize(13.5), s.FontWeight(700),
+				s.TextColor(p.Text), s.TextAlign(s.Center))
+			ui.Text(locales.HomeNoLimit()).Style(s.FontSize(11.5), s.TextColor(p.Muted),
+				s.TextAlign(s.Center))
 		})
 	})
 }
 
-func (a *App) filesHeader(c *ui.Context, p Palette) {
-	ui.Row(c).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Baseline).Children(func() {
-			ui.Text(c, locales.HomeFileList()).FontSize(17).FontWeight(800)
-			if len(a.files) > 0 {
-				ui.Textf(c, "(%d)", len(a.files)).FontSize(15).FontWeight(800).TextColor(p.Accent)
-			}
-		})
-		if a.selectMode {
-			glassGroup(c, p).Children(func() {
-				glassSegment(c, p, "x", a.leaveSelect)
+func (a *App) filesHeader(p Palette) {
+	count := ui.NewMemo(func() int { return len(a.files.Get()) })
+
+	ui.Row().Style(s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Gap(6), s.Align(s.Baseline)).Children(func() {
+			ui.Text(locales.HomeFileList()).Style(s.FontSize(17), s.FontWeight(800))
+			ui.Show(func() bool { return count.Get() > 0 }, func() {
+				ui.Textf("(%d)", count).Style(s.FontSize(15), s.FontWeight(800), s.TextColor(p.Accent))
 			})
-			return
-		}
-
-		glassGroup(c, p).Children(func() {
-			glassSegment(c, p, "lock", a.openCaptcha)
-			glassSegment(c, p, "text-plus", a.addPureText)
-			if len(a.files) > 0 {
-				glassSegment(c, p, "trash", a.enterSelect)
-			}
+		})
+		ui.Show(a.selectMode, func() {
+			glassGroup().Children(func() {
+				glassSegment(p, "x", a.leaveSelect)
+			})
+		}, func() {
+			glassGroup().Children(func() {
+				glassSegment(p, "lock", a.openCaptcha)
+				glassSegment(p, "text-plus", a.addPureText)
+				ui.Show(func() bool { return count.Get() > 0 }, func() {
+					glassSegment(p, "trash", a.enterSelect)
+				})
+			})
 		})
 	})
 }
 
-func (a *App) filesList(c *ui.Context, p Palette) {
-	if len(a.files) == 0 {
-		ui.Column(c).Height(220).Children(func() { a.emptyList(c, p) })
-		return
-	}
+func (a *App) filesList(p Palette) {
+	count := ui.NewMemo(func() int { return len(a.files.Get()) })
 
-	// 卡片本身不滚，滚动交给外层的整页滚动容器。
-	ui.Column(c).FillWidth().Radius(12).Background(p.Surface).Border(1, p.Border).
-		ClipInset(0, 0, 0, 0, 12).Children(func() {
-		for i := range a.files {
-			a.fileRow(c, p, i)
-		}
+	ui.Show(func() bool { return count.Get() == 0 }, func() {
+		ui.Column().Style(s.Height(220)).Children(func() { a.emptyList(p) })
+	}, func() {
+		// 卡片本身不滚，滚动交给外层的整页滚动容器。
+		ui.Column().Style(
+			s.Width(s.Fill), s.Radius(12), s.Background(p.Surface),
+			s.BorderWidth(1), s.BorderColor(p.Border),
+			s.ClipInset(s.Inset{Radius: 12}),
+		).Children(func() {
+			ui.Dynamic(func() {
+				for i, f := range a.files.Get() {
+					a.fileRow(p, i, f)
+				}
+			})
+		})
 	})
 }
 
-func (a *App) fileRow(c *ui.Context, p Palette, i int) {
-	f := a.files[i]
-
-	row := ui.Column(c).FillWidth()
+func (a *App) fileRow(p Palette, i int, f services.FileInfo) {
+	row := ui.Column().Style(s.Width(s.Fill))
 	row.Children(func() {
 		if i > 0 {
 			// 分割线从文字起始处开始，像 iOS 那样不压到图标。
-			ui.Row(c).Padding(0, 0, 0, 56).Children(func() {
-				ui.Box(c).Height(1).FillWidth().Background(p.Border)
+			ui.Row().Style(s.Padding(0, 0, 0, 56)).Children(func() {
+				ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(p.Border))
 			})
 		}
 
-		body := ui.Row(c).Padding(9, 12).Gap(12).AlignItems(ui.Center)
-		if body.Hovered() {
-			body.Background(p.SurfaceHover)
-		}
+		body := ui.Row().Style(
+			s.Padding(9, 12), s.Gap(12), s.Align(s.Center),
+			s.Hover(s.Background(p.SurfaceHover)),
+			s.When(func() bool { return a.selectMode.Get() && a.selected.Has(f.Id) },
+				s.Background(s.RGBA(124, 126, 44, 0.12))),
+		)
 		// 右键菜单：在文件管理器中打开、删除这一项。
 		body.ContextMenu(func(m *ui.Menu) {
-			show := m.Item(locales.HomeOpenInManager()).Disabled(f.Type == "pure-text")
-			if show.Chosen() {
-				services.File().OpenInFileManager(f.Path)
-			}
+			m.Item(locales.HomeOpenInManager()).Disabled(f.Type == "pure-text").
+				OnClick(func() { services.File().OpenInFileManager(f.Path) })
 			m.Separator()
-			if m.Item(locales.SelectDelete()).Chosen() {
-				a.selected = map[string]bool{f.Id: true}
-				a.deleteAsk = true
-			}
+			m.Item(locales.SelectDelete()).OnClick(func() {
+				a.selected.Clear()
+				a.selected.Add(f.Id)
+				a.deleteAsk.Set(true)
+			})
 		})
 
 		body.OnClick(func() {
-			if a.selectMode {
+			if a.selectMode.Peek() {
 				a.toggleSelected(f.Id)
 				return
 			}
@@ -249,169 +260,176 @@ func (a *App) fileRow(c *ui.Context, p Palette, i int) {
 				a.openTextDrawer(f)
 			}
 		})
-		if a.selectMode && a.selected[f.Id] {
-			body.Background(ui.RGBA(124, 126, 44, 0.12))
-		}
 
 		body.Children(func() {
-			tile := ui.Column(c).Size(34, 34).Radius(8).Center().Background(p.SurfaceHover)
+			tile := ui.Column().Style(s.Width(34), s.Height(34), s.Radius(8),
+				s.Align(s.Center), s.Justify(s.Center), s.Background(p.SurfaceHover))
 			tile.Children(func() {
-				ui.Icon(c, icon(fileIcon(f))).FontSize(18).TextColor(fileTint(f))
+				ui.Icon(icon(fileIcon(f))).Style(s.FontSize(18), s.TextColor(fileTint(f)))
 			})
 
-			ui.Column(c).Grow(1).Gap(3).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
 				if f.Type == "pure-text" {
-					a.pureTextRow(c, p, i)
+					a.pureTextRow(p, f)
 				} else {
-					ui.Text(c, f.Name).FontSize(13.5).FontWeight(700).SingleLine()
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(f.Name).Style(s.FontSize(13.5), s.FontWeight(700), s.SingleLine(true))
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 						meta := humanSize(f.Size)
 						if f.Type == "folder" {
 							meta = locales.HomeFolder()
 						}
-						ui.Text(c, meta).FontSize(11.5).TextColor(p.Muted)
-						a.noteLink(c, p, i)
+						ui.Text(meta).Style(s.FontSize(11.5), s.TextColor(p.Muted))
+						a.noteLink(p, f)
 					})
 				}
 			})
 
-			if a.selectMode {
-				selectBox(c, p, a.selected[f.Id])
-			}
+			ui.Show(a.selectMode, func() {
+				a.selectBox(p, f.Id)
+			})
 		})
 	})
 }
 
 // emptyList 是清单为空时的占位：居中的图标与说明，本身也接得住拖进来的文件。
-func (a *App) emptyList(c *ui.Context, p Palette) {
-	box := ui.Column(c).Grow(1).Center().Padding(0, 0, 40, 0)
-
-	over := c.Root().FileDragOver()
-	tint := p.Muted
-	if over {
-		tint = p.Accent
-	}
+func (a *App) emptyList(p Palette) {
+	box := ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(0, 0, 40, 0))
 
 	box.Children(func() {
-		tile := ui.Column(c).Size(46, 46).Radius(12).Center().Background(p.SurfaceHover)
-		if over {
-			tile.Background(ui.RGBA(124, 126, 44, 0.18))
-		}
+		tile := ui.Column().Style(s.Width(46), s.Height(46), s.Radius(12),
+			s.Align(s.Center), s.Justify(s.Center), s.Background(p.SurfaceHover),
+			s.When(a.dragging, s.Background(s.RGBA(124, 126, 44, 0.18))))
 		tile.Children(func() {
-			ui.Icon(c, icon("files-off")).FontSize(21).TextColor(tint)
+			ui.Icon(icon("files-off")).Style(s.FontSize(21), s.TextColor(func() s.Color {
+				if a.dragging.Get() {
+					return p.Accent
+				}
+				return p.Muted
+			}))
 		})
 
-		spacer(c, 12)
-		ui.Text(c, locales.HomeEmptyTitle()).FontSize(13).FontWeight(700).
-			TextColor(p.Subtle)
-		spacer(c, 5)
-		ui.Text(c, locales.HomeEmptyHint()).FontSize(11.5).TextColor(p.Muted).
-			TextAlign(ui.Center).MaxWidth(220)
+		spacer(12)
+		ui.Text(locales.HomeEmptyTitle()).Style(s.FontSize(13), s.FontWeight(700),
+			s.TextColor(p.Subtle))
+		spacer(5)
+		ui.Text(locales.HomeEmptyHint()).Style(s.FontSize(11.5), s.TextColor(p.Muted),
+			s.TextAlign(s.Center), s.MaxWidth(220))
 	})
 }
 
-func (a *App) pureTextRow(c *ui.Context, p Palette, i int) {
-	f := a.files[i]
-
+func (a *App) pureTextRow(p Palette, f services.FileInfo) {
 	name := f.Name
 	if name == "" {
 		name = locales.HomePureText()
 	}
-	ui.Text(c, name).FontSize(13.5).FontWeight(700).SingleLine()
+	ui.Text(name).Style(s.FontSize(13.5), s.FontWeight(700), s.SingleLine(true))
 
 	preview := f.Text
 	if preview == "" {
 		preview = locales.HomeTextNoContent()
 	}
-	link := ui.ButtonBase(c).Padding(0).Background(ui.Transparent).
-		Justify(ui.Start).Gap(4).Cursor(ui.CursorPointer).
+	link := ui.ButtonBase().Style(s.Padding(0), s.Background(s.Transparent),
+		s.Justify(s.Start), s.Gap(4), s.Cursor(s.CursorPointer)).
 		OnClick(func() { a.openTextDrawer(f) })
 	link.Children(func() {
-		ui.Icon(c, icon("edit")).FontSize(13).TextColor(p.Accent)
-		ui.Text(c, preview).FontSize(11.5).TextColor(p.Accent).SingleLine()
+		ui.Icon(icon("edit")).Style(s.FontSize(13), s.TextColor(p.Accent))
+		ui.Text(preview).Style(s.FontSize(11.5), s.TextColor(p.Accent), s.SingleLine(true))
 	})
 }
 
-func (a *App) noteLink(c *ui.Context, p Palette, i int) {
-	f := a.files[i]
+func (a *App) noteLink(p Palette, f services.FileInfo) {
 	label := f.Note
 	if label == "" {
 		label = locales.HomeNoteAdd()
 	}
-	link := ui.ButtonBase(c).Padding(0).Background(ui.Transparent).
-		Justify(ui.Start).Gap(4).Cursor(ui.CursorPointer).OnClick(func() {
-		a.noteID, a.noteDraft, a.noteOpen = f.Id, f.Note, true
+	link := ui.ButtonBase().Style(s.Padding(0), s.Background(s.Transparent),
+		s.Justify(s.Start), s.Gap(4), s.Cursor(s.CursorPointer)).OnClick(func() {
+		a.noteID = f.Id
+		a.noteDraft.Set(f.Note)
+		a.noteOpen.Set(true)
 	})
 	link.Children(func() {
-		ui.Icon(c, icon("message-plus")).FontSize(12).TextColor(p.Accent)
-		ui.Text(c, label).FontSize(11.5).TextColor(p.Accent).SingleLine()
+		ui.Icon(icon("message-plus")).Style(s.FontSize(12), s.TextColor(p.Accent))
+		ui.Text(label).Style(s.FontSize(11.5), s.TextColor(p.Accent), s.SingleLine(true))
 	})
 }
 
-func (a *App) shareButton(c *ui.Context, p Palette) {
-	label := locales.HomeShareStart()
-	if a.share {
-		label = locales.HomeShareStop()
-	}
-
-	box := ui.Row(c).Size(56, 56).Center()
+func (a *App) shareButton(p Palette) {
+	box := ui.Row().Style(s.Width(56), s.Height(56), s.Align(s.Center), s.Justify(s.Center))
 	box.Children(func() {
-		b := ui.ButtonBase(c).Size(56, 56).Padding(0).Radius(999).
-			Background(p.Accent).Cursor(ui.CursorPointer).
-			OnClick(a.toggleShare).Label(label)
-		b.Shadow(0, 10, 28, -4, ui.RGBA(124, 126, 44, 0.55))
-		if b.Hovered() {
-			b.Background(ui.Hex("#8b8d38"))
-		}
+		b := ui.ButtonBase().Style(
+			s.Width(56), s.Height(56), s.Padding(0), s.Radius(999),
+			s.Background(p.Accent), s.Cursor(s.CursorPointer),
+			s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Spread: -4, Color: s.RGBA(124, 126, 44, 0.55)}),
+			s.Hover(s.Background(s.Hex("#8b8d38"))),
+		).OnClick(a.toggleShare)
+		b.Label(func() string {
+			if a.share.Get() {
+				return locales.HomeShareStop()
+			}
+			return locales.HomeShareStart()
+		})
 
 		// 带过冲的弹簧值：0 未分享，1 分享中。
-		t := b.AnimateTo("share", boolFloat(a.share), ui.Animation{
+		on := ui.AnimateTo(func() float32 { return boolFloat(a.share.Get()) }, ui.Animation{
 			Spring:    ui.SpringOptions{Duration: 380 * time.Millisecond, Bounce: 0.28},
 			NonMotion: true,
 		})
-		on := clamp01(t)
 
 		// 分享中：两圈错开的呼吸光晕，先实心后描边，扩张到位再淡出。
-		if on > 0.02 {
-			halo := box.Loop("share-halo", 1600*time.Millisecond, ui.Linear)
+		ui.Show(func() bool { return on.Get() > 0.02 }, func() {
+			halo := ui.Loop(1600*time.Millisecond, ui.Linear)
 			for i := 0; i < 2; i++ {
 				offset := float32(0)
 				peak := float32(0.35)
 				if i == 1 {
 					offset, peak = 0.3125, 0.5
 				}
-				u := frac(halo + offset)
-				opacity, scale := pulse(u, peak)
-				ring := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-					Radius(999).PassThrough()
+				ring := ui.Box().Style(
+					s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+					s.Radius(999),
+				).PassThrough(true)
 				if i == 0 {
-					ring.Background(p.Accent)
+					ring.Style(s.Background(p.Accent))
 				} else {
-					ring.Border(1.5, p.Accent)
+					ring.Style(s.BorderWidth(1.5), s.BorderColor(p.Accent))
 				}
-				ring.Opacity(opacity*on).Scale(scale, scale)
+				ring.Style(s.Dynamic(func() s.Attr {
+					u := frac(halo.Get() + offset)
+					opacity, scale := pulse(u, peak)
+					return s.Of(s.Opacity(opacity*clamp01(on.Get())),
+						s.ScaleX(scale), s.ScaleY(scale))
+				}))
 			}
-		}
+		})
 
 		// 图标交叉切换：一个转出去，另一个从反方向转进来。
 		b.Children(func() {
-			ui.Box(c).Size(26, 26).Children(func() {
-				swapIcon(c, p, "broadcast", 1-on, -90*on, 1-0.4*on)
-				swapIcon(c, p, "player-stop", on, 90*(1-on), 0.6+0.4*on)
+			ui.Box().Style(s.Width(26), s.Height(26)).Children(func() {
+				swapIcon(p, "broadcast",
+					func() float32 { return 1 - on.Get() },
+					func() float32 { return -90 * on.Get() },
+					func() float32 { return 1 - 0.4*on.Get() })
+				swapIcon(p, "player-stop",
+					on.Get,
+					func() float32 { return 90 * (1 - on.Get()) },
+					func() float32 { return 0.6 + 0.4*on.Get() })
 			})
 		})
 	})
 }
 
 // swapIcon 是叠在同一个位置上的图标，用透明度、角度和缩放做切换。
-func swapIcon(c *ui.Context, p Palette, name string, opacity, rotate, scale float32) {
-	if opacity <= 0.01 {
-		return
-	}
-	layer := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center()
-	layer.Opacity(opacity).Scale(scale, scale)
+func swapIcon(p Palette, name string, opacity, rotate, scale func() float32) {
+	layer := ui.Box().Style(
+		s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+		s.Align(s.Center), s.Justify(s.Center),
+		ui.LiveOpacity(opacity),
+		s.Rotate(rotate),
+		s.ScaleX(scale), s.ScaleY(scale),
+	).PassThrough(true)
 	layer.Children(func() {
-		ui.Icon(c, icon(name)).FontSize(24).TextColor(p.AccentText).Rotate(rotate)
+		ui.Icon(icon(name)).Style(s.FontSize(24), s.TextColor(p.AccentText))
 	})
 }
 
@@ -449,92 +467,102 @@ func boolFloat(b bool) float32 {
 	return 0
 }
 
-func (a *App) noteDrawer(c *ui.Context, p Palette) {
-	a.drawer(c, p, &a.noteOpen, drawerSpec{
+func (a *App) noteDrawer(p Palette) {
+	a.drawer(p, a.noteOpen, drawerSpec{
 		icon:  "message-plus",
-		title: locales.HomeNoteTitle(),
+		title: locales.HomeNoteTitle,
 		body: func() {
-			labeledField(c, p, locales.HomeNoteLabel(), a.noteInput.FocusWithin(c), func() {
-				ui.TextInput(c.Key("note"), &a.noteDraft).Bind(&a.noteInput).
-					FillWidth().FontSize(13).Padding(0).
-					Background(ui.Transparent).BorderWidth(0).
-					Placeholder(locales.HomeNotePlaceholder()).AutoFocus().
-					OnSubmit(func() { a.saveNote() })
+			labeledField(p, locales.HomeNoteLabel(), func() {
+				ui.TextInput(a.noteDraft).
+					Placeholder(locales.HomeNotePlaceholder()).
+					OnSubmit(func() { a.saveNote() }).
+					AutoFocus().Key("note").Style(
+					s.Width(s.Fill), s.FontSize(13), s.Padding(0),
+					s.Background(s.Transparent), s.BorderWidth(0))
 			})
 		},
 		footer: func() {
-			ui.Spacer(c).Grow(1)
-			dialogButton(c, p, locales.DialogCancel(), func() { a.noteOpen = false })
-			primaryDialogButton(c, p, locales.DialogConfirm(), a.saveNote)
+			ui.Spacer().Style(s.Grow(1))
+			dialogButton(p, locales.DialogCancel(), func() { a.noteOpen.Set(false) })
+			primaryDialogButton(p, locales.DialogConfirm(), a.saveNote)
 		},
 	})
 }
 
-func (a *App) pureTextDrawer(c *ui.Context, p Palette) {
-	a.drawer(c, p, &a.textOpen, drawerSpec{
+func (a *App) pureTextDrawer(p Palette) {
+	a.drawer(p, a.textOpen, drawerSpec{
 		header: func() {
-			ui.Text(c, locales.HomeEditText()).FontSize(11).FontWeight(700).
-				LetterSpacing(0.4).TextColor(p.Muted)
-			spacer(c, 6)
+			ui.Text(locales.HomeEditText()).Style(s.FontSize(11), s.FontWeight(700),
+				s.LetterSpacing(0.4), s.TextColor(p.Muted))
+			spacer(6)
 
 			// 标题就地可改：输入框长得像标题，右边一个笔形图标提示可编辑。
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.TextInput(c.Key("text-name"), &a.textName).Bind(&a.textTitle).
-					Grow(1).FontSize(21).FontWeight(800).Padding(0).
-					Background(ui.Transparent).BorderWidth(0).
-					Placeholder(locales.HomeTextInputTitle()).AutoFocus()
-				ui.Icon(c, icon("edit")).FontSize(14).TextColor(p.Muted)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.TextInput(a.textName).
+					Placeholder(locales.HomeTextInputTitle()).
+					AutoFocus().Key("text-name").Style(
+					s.Grow(1), s.FontSize(21), s.FontWeight(800), s.Padding(0),
+					s.Background(s.Transparent), s.BorderWidth(0))
+				ui.Icon(icon("edit")).Style(s.FontSize(14), s.TextColor(p.Muted))
 			})
 		},
 		body: func() {
-			labeledField(c, p, locales.HomeTextContentLabel(), a.textContent.FocusWithin(c), func() {
-				ui.TextArea(c.Key("text-body"), &a.textDraft).Bind(&a.textContent).
-					Lines(6, 14).FillWidth().FontSize(13).Padding(0).
-					Background(ui.Transparent).BorderWidth(0).
-					Placeholder(locales.HomeEnterContent())
+			labeledField(p, locales.HomeTextContentLabel(), func() {
+				ui.TextArea(a.textDraft).Lines(6, 14).
+					Placeholder(locales.HomeEnterContent()).
+					Key("text-body").Style(
+					s.Width(s.Fill), s.FontSize(13), s.Padding(0),
+					s.Background(s.Transparent), s.BorderWidth(0))
 			})
 		},
 		footer: func() {
-			ui.Spacer(c).Grow(1)
-			dialogButton(c, p, locales.DialogCancel(), func() { a.textOpen = false })
-			primaryDialogButton(c, p, locales.DialogConfirm(), a.saveText)
+			ui.Spacer().Style(s.Grow(1))
+			dialogButton(p, locales.DialogCancel(), func() { a.textOpen.Set(false) })
+			primaryDialogButton(p, locales.DialogConfirm(), a.saveText)
 		},
 	})
 }
 
 // openTextDrawer 把条目的标题与内容读进草稿，改完点确认才写回。
 func (a *App) openTextDrawer(f services.FileInfo) {
-	a.textID, a.textNew, a.textName, a.textDraft = f.Id, false, f.Name, f.Text
-	a.textOpen = true
+	a.textID, a.textNew = f.Id, false
+	a.textName.Set(f.Name)
+	a.textDraft.Set(f.Text)
+	a.textOpen.Set(true)
 }
 
 // addPureText 只是打开一个空白抽屉：确认时才真正落成条目，取消就什么都不留。
 func (a *App) addPureText() {
-	a.textID, a.textNew, a.textName, a.textDraft = "", true, "", ""
-	a.textOpen = true
+	a.textID, a.textNew = "", true
+	a.textName.Set("")
+	a.textDraft.Set("")
+	a.textOpen.Set(true)
 }
 
 // addPaths 把选中的路径变成分享项，去重后写回存储。
 func (a *App) addPaths(paths []string) {
 	added := false
-	for _, path := range paths {
-		if a.hasPath(path) {
-			continue
+	a.files.Update(func(files []services.FileInfo) []services.FileInfo {
+		for _, path := range paths {
+			if hasPath(files, path) {
+				continue
+			}
+			file := services.File().GetFile(path)
+			if file == nil {
+				continue
+			}
+			files = append(files, *file)
+			added = true
 		}
-		file := services.File().GetFile(path)
-		if file == nil {
-			continue
-		}
-		a.files = append(a.files, *file)
-		added = true
-	}
+		return files
+	})
 	if added {
-		services.Storage().Set("share-list", a.files)
+		services.Storage().Set("share-list", a.files.Peek())
 	}
 }
 
-func (a *App) hasPath(path string) bool {
-	for _, f := range a.files {
+func hasPath(files []services.FileInfo, path string) bool {
+	for _, f := range files {
 		if f.Path == path {
 			return true
 		}
@@ -543,50 +571,62 @@ func (a *App) hasPath(path string) bool {
 }
 
 func (a *App) saveNote() {
-	for i := range a.files {
-		if a.files[i].Id == a.noteID {
-			a.files[i].Note = a.noteDraft
+	note := a.noteDraft.Peek()
+	a.files.Update(func(files []services.FileInfo) []services.FileInfo {
+		for i := range files {
+			if files[i].Id == a.noteID {
+				files[i].Note = note
+			}
 		}
-	}
-	a.noteOpen = false
-	services.Storage().Set("share-list", a.files)
+		return files
+	})
+	a.noteOpen.Set(false)
+	services.Storage().Set("share-list", a.files.Peek())
 }
 
 func (a *App) saveText() {
-	if a.textNew && a.textName == "" && a.textDraft == "" {
+	name, text := a.textName.Peek(), a.textDraft.Peek()
+	if a.textNew && name == "" && text == "" {
 		// 什么都没填就点确认，等于取消。
-		a.textNew, a.textOpen = false, false
+		a.textNew, a.textID = false, ""
+		a.textOpen.Set(false)
 		return
 	}
 	if a.textNew {
 		id := uuid.NewString()
-		a.files = append(a.files, services.FileInfo{
-			Id: id, Path: id, Type: "pure-text", Name: a.textName, Text: a.textDraft,
+		a.files.Update(func(files []services.FileInfo) []services.FileInfo {
+			return append(files, services.FileInfo{
+				Id: id, Path: id, Type: "pure-text", Name: name, Text: text,
+			})
 		})
 		a.textNew = false
 	} else {
-		for i := range a.files {
-			if a.files[i].Id == a.textID {
-				a.files[i].Name = a.textName
-				a.files[i].Text = a.textDraft
+		a.files.Update(func(files []services.FileInfo) []services.FileInfo {
+			for i := range files {
+				if files[i].Id == a.textID {
+					files[i].Name = name
+					files[i].Text = text
+				}
 			}
-		}
+			return files
+		})
 	}
-	a.textOpen = false
-	services.Storage().Set("share-list", a.files)
+	a.textOpen.Set(false)
+	services.Storage().Set("share-list", a.files.Peek())
 }
 
 func (a *App) applyCaptcha() {
-	a.captcha = joincode(a.captchaDigits)
+	a.captcha = a.joinCode()
 	services.Share().SetCaptcha(a.captcha)
 }
 
 func (a *App) toggleShare() {
-	a.share = !a.share
-	services.Storage().Set("is-share", a.share)
-	if a.share {
-		services.Storage().Set("share-list", a.files)
-		app.Gin().Start(":" + a.port)
+	a.share.Update(func(share bool) bool { return !share })
+	on := a.share.Peek()
+	services.Storage().Set("is-share", on)
+	if on {
+		services.Storage().Set("share-list", a.files.Peek())
+		app.Gin().Start(":" + a.port.Peek())
 		return
 	}
 	app.Gin().Stop()
@@ -606,34 +646,34 @@ func fileIcon(f services.FileInfo) string {
 }
 
 // fileTint 给每种文件类型一块颜色，图标用白色压在上面，像 iOS 设置里的图标。
-func fileTint(f services.FileInfo) ui.Color {
+func fileTint(f services.FileInfo) s.Color {
 	switch f.Type {
 	case "folder":
-		return ui.Hex("#3b82f6")
+		return s.Hex("#3b82f6")
 	case "pure-text":
-		return ui.Hex("#7c7e2c")
+		return s.Hex("#7c7e2c")
 	case "jpg", "jpeg", "png", "gif", "svg", "bmp":
-		return ui.Hex("#0ea5e9")
+		return s.Hex("#0ea5e9")
 	case "pdf":
-		return ui.Hex("#ef4444")
+		return s.Hex("#ef4444")
 	case "doc", "docx":
-		return ui.Hex("#2563eb")
+		return s.Hex("#2563eb")
 	case "xls", "xlsx":
-		return ui.Hex("#16a34a")
+		return s.Hex("#16a34a")
 	case "ppt", "pptx":
-		return ui.Hex("#ea580c")
+		return s.Hex("#ea580c")
 	case "zip", "rar", "7z", "tar", "gz", "iso":
-		return ui.Hex("#d97706")
+		return s.Hex("#d97706")
 	case "apk":
-		return ui.Hex("#22c55e")
+		return s.Hex("#22c55e")
 	case "ipa":
-		return ui.Hex("#64748b")
+		return s.Hex("#64748b")
 	case "ts", "js", "tsx", "jsx", "html", "css", "scss", "json", "yaml", "toml":
-		return ui.Hex("#8b5cf6")
+		return s.Hex("#8b5cf6")
 	case "md", "txt":
-		return ui.Hex("#64748b")
+		return s.Hex("#64748b")
 	}
-	return ui.Hex("#6b7280")
+	return s.Hex("#6b7280")
 }
 
 // fileIcons 对齐 Web 端 Uploader/file-type.ts 的映射。
