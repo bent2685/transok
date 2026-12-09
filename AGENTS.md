@@ -22,7 +22,7 @@ You need to communicate with the user in Chinese.
 客户端全部窗口用 MyGo native UI（Go 绘制，无 WebView、无 HTML/CSS/JS）。HTTP 下载页（`backend/app` 的 gin + `templates/downpage`）与 `dash/` 是给被分享方的浏览器页面，不属于客户端 UI。
 
 - Go 版本要求 1.27.3+（`go.mod` 已抬升）。
-- CLI 以 tool 形式钉住：`go tool mygo`（v1.0.0-beta.6），不要另装全局版本。
+- CLI 以 tool 形式钉住：`go tool mygo`（v1.0.0-beta.9），不要另装全局版本。
 - 维护护栏技能在 `.agents/skills/mygo-maintenance/`，并用软链挂在 `.claude/skills/`。改动 UI 前先读它。
 - 1.0 是保留式引擎：视图函数**只跑一次**，之后靠 signal 的绑定更新。可变状态一律放 `ui.Signal`/`ui.Set`/`ui.Store`，结构体里能存的只有 signal、`*ScrollState`、`ui.Element`（靠 `.Ref` 刷新的元素引用）；`*ui.Context` 不进结构体、不进 goroutine。
 - 会变的结构用 `ui.Show`/`ui.For`/`ui.Dynamic`/`ui.DynamicOn`，不要用裸 `if`/`for`：视图体只执行一次。

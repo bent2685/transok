@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/betamos/zeroconf v0.1.8-0.20250208023331-d559d61612b7
-	github.com/egoist/mygo v1.0.0-beta.6
+	github.com/egoist/mygo v1.0.0-beta.9
 	github.com/gin-gonic/gin v1.10.0
 	github.com/google/uuid v1.6.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
