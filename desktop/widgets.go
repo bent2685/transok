@@ -120,12 +120,13 @@ func closeButton(p Palette, onClick func()) ui.Element {
 // 这样行的悬停底色才能铺满整张卡片。
 func card(p Palette) ui.Element {
 	return ui.Column().Style(s.Padding(2, 0), s.Radius(12),
-		s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Border),
+		s.Background(p.Surface),
 		s.ClipInset(s.Inset{Radius: 12}))
 }
 
+// divider 是卡片里的行分割线：细一档，两侧留出行内缩的边距。
 func divider(p Palette) {
-	ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(p.Border))
+	ui.Box().Style(s.Height(0.5), s.Margin(0, 14), s.Background(p.Border))
 }
 
 func sectionLabel(p Palette, text string) {
