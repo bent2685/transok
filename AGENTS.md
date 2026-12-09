@@ -22,11 +22,14 @@ You need to communicate with the user in Chinese.
 客户端全部窗口用 MyGo native UI（Go 绘制，无 WebView、无 HTML/CSS/JS）。HTTP 下载页（`backend/app` 的 gin + `templates/downpage`）与 `dash/` 是给被分享方的浏览器页面，不属于客户端 UI。
 
 - Go 版本要求 1.27.3+（`go.mod` 已抬升）。
-- CLI 以 tool 形式钉住：`go tool mygo`（v0.8.3），不要另装全局版本。
+- CLI 以 tool 形式钉住：`go tool mygo`（v1.0.0-beta.9），不要另装全局版本。
 - 维护护栏技能在 `.agents/skills/mygo-maintenance/`，并用软链挂在 `.claude/skills/`。改动 UI 前先读它。
-- 视图是「状态的函数」，每帧重建。**元素（`ui.Element`）只在当前 build pass 内有效**：跨帧只能存 `ui.Handle`、widget state 和业务数据，不能存元素；`*ui.Context` 不进结构体、不进 goroutine。
-- 有状态控件先 `c.Key(key)` 再构造；列表先配 `.ItemKey`/`.Grow` 再 `.Rows`。
-- 慢 IO / 重计算留在 worker，结果用 `Window.Update` 回投；绘制回调只画，不做业务。
+- 1.0 是保留式引擎：视图函数**只跑一次**，之后靠 signal 的绑定更新。可变状态一律放 `ui.Signal`/`ui.Set`/`ui.Store`，结构体里能存的只有 signal、`*ScrollState`、`ui.Element`（靠 `.Ref` 刷新的元素引用）；`*ui.Context` 不进结构体、不进 goroutine。
+- 会变的结构用 `ui.Show`/`ui.For`/`ui.Dynamic`/`ui.DynamicOn`，不要用裸 `if`/`for`：视图体只执行一次。
+- 样式写在 `.Style(s.…)` 里；悬停、按下、焦点用 `s.Hover`/`s.Pressed`/`s.FocusWithin`，不要读 `.Hovered()`。
+- 元素方法（`Placeholder`、`MaxLength`、`Lines` 等）先于 `.Style`，因为 `.Style` 返回基类 `ui.Element`。
+- 慢 IO / 重计算留在 worker，结果用 `Window.Update` 或 `c.Post` 回投；绘制回调只画，不做业务。
+- 迁移工具：`go tool mygo migrate-ui [dir]`（预览）／`-write`（改写）；升级依赖后先跑 `go tool mygo vet .`。
 - 验证顺序：`go tool mygo vet .` → `go tool mygo i18n check` → `CGO_ENABLED=0 go test ./...` → `go tool mygo dev` 眼看效果。
 
 ---

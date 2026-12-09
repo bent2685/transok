@@ -6,6 +6,7 @@ import (
 
 	"transok/locales"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	qrcode "github.com/skip2/go-qrcode"
 )
@@ -40,42 +41,47 @@ func (a *App) showQR(url string) {
 	}
 	a.qrImage = bmp
 	a.qrURL = url
-	a.shareOpen = false
-	a.qrOpen = true
+	a.shareOpen.Set(false)
+	a.qrOpen.Set(true)
 }
 
 // qrDrawer 是扫码弹窗：白底的二维码下面写着对应的地址。
-func (a *App) qrDrawer(c *ui.Context, p Palette) {
-	a.drawer(c, p, &a.qrOpen, drawerSpec{
+func (a *App) qrDrawer(p Palette) {
+	a.drawer(p, a.qrOpen, drawerSpec{
 		icon:        "qrcode",
-		title:       locales.ShareQRTitle(),
-		description: locales.ShareQRDesc(),
+		title:       locales.ShareQRTitle,
+		description: locales.ShareQRDesc,
 		center:      true,
 		body: func() {
 			if a.qrImage == nil {
 				return
 			}
-			ui.Column(c).FillWidth().Center().Gap(12).Children(func() {
-				ui.Column(c).Radius(12).Background(ui.RGB(255, 255, 255)).Children(func() {
-					ui.Image(c, a.qrImage).Size(qrSize, qrSize).Radius(12)
+			ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
+				ui.Column().Style(s.Radius(12), s.Background(s.RGB(255, 255, 255))).Children(func() {
+					ui.Image(a.qrImage).Style(s.Width(qrSize), s.Height(qrSize), s.Radius(12))
 				})
-				ui.Text(c, a.qrURL).FontSize(12).Font("monospace").TextColor(p.Muted).SingleLine()
+				ui.Text(a.qrURL).Style(s.FontSize(12), s.Font("monospace"),
+					s.TextColor(p.Muted), s.SingleLine(true))
 			})
 		},
 	})
 }
 
 // qrButton 是地址行末尾的二维码按钮。
-func (a *App) qrButton(c *ui.Context, p Palette, url string) {
-	b := ui.ButtonBase(c.Key("qr"+url)).Size(40, 40).Padding(0).Radius(10).
-		Background(p.Surface).Border(1, p.Border).Cursor(ui.CursorPointer).
-		OnClick(func() { a.showQR(url) })
-	tint := p.Muted
-	if b.Hovered() {
-		b.Border(1, ui.RGBA(124, 126, 44, 0.45))
-		tint = p.Accent
-	}
+func (a *App) qrButton(p Palette, url string) {
+	hover := ui.NewSignal(false)
+	b := ui.ButtonBase().Key("qr"+url).Style(
+		s.Width(40), s.Height(40), s.Padding(0), s.Radius(10),
+		s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Border),
+		s.Cursor(s.CursorPointer),
+		s.Hover(s.BorderColor(s.RGBA(124, 126, 44, 0.45))),
+	).OnHover(hover.Set).OnClick(func() { a.showQR(url) })
 	b.Children(func() {
-		ui.Icon(c, icon("qrcode")).FontSize(16).TextColor(tint)
+		ui.Icon(icon("qrcode")).Style(s.FontSize(16), s.TextColor(func() s.Color {
+			if hover.Get() {
+				return p.Accent
+			}
+			return p.Muted
+		}))
 	})
 }

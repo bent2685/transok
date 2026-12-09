@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,7 +13,7 @@ import (
 var staticFS embed.FS
 
 // appIcon 是标题左边那个 App 图标，只在第一次用到时解码。
-var appIcon = sync.OnceValue(func() ui.ImageSource {
+var appIcon = sync.OnceValue(func() *ui.Bitmap {
 	data, err := staticFS.ReadFile("static/appicon.png")
 	if err != nil {
 		return nil
@@ -25,200 +26,181 @@ var appIcon = sync.OnceValue(func() ui.ImageSource {
 })
 
 // 这是几个页面共用的视觉零件，尺寸对齐迁移前 Web 端的写法。
-// 需要自己控制底色边框的地方一律用 ui.ButtonBase：ui.Button 会每帧按主题
+// 需要自己控制底色边框的地方一律用 ui.ButtonBase：ui.Button 会按主题
 // 重刷底色，压不住。
 
 // glassGroup 是液态玻璃风格的按钮组：整块玻璃胶囊，里面并排放按钮，
 // 悬停时只有被指到的那一格浮出一层薄光。
-func glassGroup(c *ui.Context, p Palette) ui.Element {
-	return ui.Row(c).Padding(3).Gap(2).Radius(14).Material(glass.Glass{})
+func glassGroup() ui.Element {
+	return ui.Row().Style(s.Padding(3), s.Gap(2), s.Radius(14)).Material(glass.Glass{})
 }
 
 // glassSegment 是按钮组里的一格：只放图标。
-func glassSegment(c *ui.Context, p Palette, name string, onClick func()) ui.Element {
-	b := ui.ButtonBase(c).Size(32, 32).Padding(0).Radius(11).
-		Cursor(ui.CursorPointer).OnClick(onClick)
-	glassHover(b, p)
+func glassSegment(p Palette, name string, onClick func()) ui.Element {
+	b := ui.ButtonBase().Style(s.Width(32), s.Height(32), s.Padding(0), s.Radius(11),
+		s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(glassLift(p, 0.10))),
+		s.Pressed(s.Background(glassLift(p, 0.16))),
+	).OnClick(onClick)
 	b.Children(func() {
-		ui.Icon(c, icon(name)).FontSize(16).TextColor(p.Text)
+		ui.Icon(icon(name)).Style(s.FontSize(16), s.TextColor(p.Text))
 	})
 	return b
 }
 
-// glassHover 给玻璃上的按钮加上按下/悬停时那层薄光。
-func glassHover(b ui.Element, p Palette) {
-	switch {
-	case b.Pressed():
-		b.Background(glassLift(p, 0.16))
-	case b.Hovered():
-		b.Background(glassLift(p, 0.10))
-	}
-}
-
 // glassLift 是玻璃上叠的那层光：深色模式提亮，浅色模式压暗。
-func glassLift(p Palette, a float32) ui.Color {
+func glassLift(p Palette, a float32) s.Color {
 	if p.Dark {
-		return ui.RGBA(255, 255, 255, a)
+		return s.RGBA(255, 255, 255, a)
 	}
-	return ui.RGBA(0, 0, 0, a*0.7)
+	return s.RGBA(0, 0, 0, a*0.7)
 }
 
 // iconButton 是标题栏右侧那种方块图标按钮。
-func iconButton(c *ui.Context, p Palette, name string, onClick func()) ui.Element {
-	b := ui.ButtonBase(c).Size(36, 36).Padding(0).Radius(8).
-		Background(p.Surface).Border(1, p.Border).
-		Cursor(ui.CursorPointer).OnClick(onClick)
-	if b.Hovered() {
-		b.Background(p.SurfaceHover).Border(1, ui.RGBA(124, 126, 44, 0.45))
-	}
+func iconButton(p Palette, name string, onClick func()) ui.Element {
+	b := ui.ButtonBase().Style(s.Width(36), s.Height(36), s.Padding(0), s.Radius(8),
+		s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Border),
+		s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(p.SurfaceHover), s.BorderColor(s.RGBA(124, 126, 44, 0.45))),
+	).OnClick(onClick)
 	b.Children(func() {
-		ui.Icon(c, icon(name)).FontSize(17).TextColor(p.Text)
+		ui.Icon(icon(name)).Style(s.FontSize(17), s.TextColor(p.Text))
 	})
 	return b
 }
 
 // circleButton 是二级页面左上角的返回键，同样用液态玻璃，按下会有轻微回弹。
-func circleButton(c *ui.Context, p Palette, name string, onClick func()) ui.Element {
-	b := ui.ButtonBase(c).Size(38, 38).Padding(0).Radius(999).
-		Material(glass.Glass{Interactive: true}).Cursor(ui.CursorPointer).
-		OnClick(onClick)
+func circleButton(p Palette, name string, onClick func()) ui.Element {
+	b := ui.ButtonBase().Style(s.Width(38), s.Height(38), s.Padding(0), s.Radius(999),
+		s.Cursor(s.CursorPointer),
+	).Material(glass.Glass{Interactive: true}).OnClick(onClick)
 	b.Children(func() {
-		ui.Icon(c, icon(name)).FontSize(17).TextColor(p.Text)
+		ui.Icon(icon(name)).Style(s.FontSize(17), s.TextColor(p.Text))
 	})
 	return b
 }
 
 // chip 是「纯文本」这类带图标的小胶囊按钮。
-func chip(c *ui.Context, p Palette, iconName, label string, onClick func()) ui.Element {
-	b := ui.ButtonBase(c).Height(32).Padding(0, 12).Radius(8).
-		Background(p.Surface).Border(1, p.Border).
-		Cursor(ui.CursorPointer).OnClick(onClick)
-	if b.Hovered() {
-		b.Background(p.SurfaceHover).Border(1, ui.RGBA(124, 126, 44, 0.45))
-	}
+func chip(p Palette, iconName, label string, onClick func()) ui.Element {
+	b := ui.ButtonBase().Style(s.Height(32), s.Padding(0, 12), s.Radius(8),
+		s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Border),
+		s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(p.SurfaceHover), s.BorderColor(s.RGBA(124, 126, 44, 0.45))),
+	).OnClick(onClick)
 	b.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			if label != "" {
-				ui.Text(c, label).FontSize(11).FontWeight(700).LetterSpacing(0.6).SingleLine()
+				ui.Text(label).Style(s.FontSize(11), s.FontWeight(700), s.LetterSpacing(0.6), s.SingleLine(true))
 			}
-			ui.Icon(c, icon(iconName)).FontSize(15).TextColor(p.Text)
+			ui.Icon(icon(iconName)).Style(s.FontSize(15), s.TextColor(p.Text))
 		})
 	})
 	return b
 }
 
 // closeButton 是抽屉右上角的关闭键：圆形底色，悬停提亮。
-func closeButton(c *ui.Context, p Palette, onClick func()) ui.Element {
-	b := ui.ButtonBase(c).Size(28, 28).Padding(0).Radius(999).
-		Background(p.SurfaceHover).Cursor(ui.CursorPointer).OnClick(onClick)
-	tint := p.Muted
-	if b.Hovered() {
-		b.Background(p.Pressed)
-		tint = p.Text
-	}
+func closeButton(p Palette, onClick func()) ui.Element {
+	hover := ui.NewSignal(false)
+	b := ui.ButtonBase().Style(s.Width(28), s.Height(28), s.Padding(0), s.Radius(999),
+		s.Background(p.SurfaceHover), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(p.Pressed)),
+	).OnHover(hover.Set).OnClick(onClick)
 	b.Children(func() {
-		ui.Icon(c, icon("x")).FontSize(14).TextColor(tint)
+		ui.Icon(icon("x")).Style(s.FontSize(14), s.TextColor(func() s.Color {
+			if hover.Get() {
+				return p.Text
+			}
+			return p.Muted
+		}))
 	})
 	return b
 }
 
-// card 是设置页那种分组卡片，行与行之间用分割线。
 // card 是设置页那种分组卡片：横向不留 padding，行自己带内缩，
 // 这样行的悬停底色才能铺满整张卡片。
-func card(c *ui.Context, p Palette) ui.Element {
-	return ui.Column(c).Padding(2, 0).Radius(12).
-		Background(p.Surface).Border(1, p.Border).
-		ClipInset(0, 0, 0, 0, 12)
+func card(p Palette) ui.Element {
+	return ui.Column().Style(s.Padding(2, 0), s.Radius(12),
+		s.Background(p.Surface),
+		s.ClipInset(s.Inset{Radius: 12}))
 }
 
-func divider(c *ui.Context, p Palette) {
-	ui.Box(c).Height(1).FillWidth().Background(p.Border)
+// divider 是卡片里的行分割线：细一档，两侧留出行内缩的边距。
+func divider(p Palette) {
+	ui.Box().Style(s.Height(0.5), s.Margin(0, 14), s.Background(p.Border))
 }
 
-func sectionLabel(c *ui.Context, p Palette, text string) {
-	ui.Text(c, text).FontSize(12).FontWeight(700).TextColor(p.Subtle)
+func sectionLabel(p Palette, text string) {
+	ui.Text(text).Style(s.FontSize(12), s.FontWeight(700), s.TextColor(p.Subtle))
 }
 
 // withAlpha 给颜色换一个透明度，做渐隐的分段。
-func withAlpha(c ui.Color, a float32) ui.Color {
-	return ui.RGBA(c.R, c.G, c.B, a)
+func withAlpha(c s.Color, a float32) s.Color {
+	return s.RGBA(c.R, c.G, c.B, a)
 }
 
 // spacer 只是撑开一段固定高度：ui.Spacer 会吃掉剩余空间，这里不要它。
-func spacer(c *ui.Context, h float32) {
-	ui.Box(c).Height(h).FillWidth()
+func spacer(h float32) {
+	ui.Box().Style(s.Height(h), s.Width(s.Fill))
 }
 
 // labeledField 是带背景的输入字段：标签落在左上角，输入区透明贴在它下面，
 // 获得焦点时外框转成橄榄色。
-func labeledField(c *ui.Context, p Palette, label string, focused bool, input func()) ui.Element {
-	field := ui.Column(c).FillWidth().Padding(9, 12, 10, 12).Radius(10).
-		Background(p.Canvas).Border(1, p.Border)
-	if focused {
-		field.Border(1, p.Accent)
-	}
+func labeledField(p Palette, label string, input func()) ui.Element {
+	field := ui.Column().Style(s.Width(s.Fill), s.Padding(9, 12, 10, 12), s.Radius(10),
+		s.Background(p.Canvas), s.BorderWidth(1), s.BorderColor(p.Border),
+		s.FocusWithin(s.BorderColor(p.Accent)))
 	field.Children(func() {
-		ui.Text(c, label).FontSize(10.5).FontWeight(700).LetterSpacing(0.5).TextColor(p.Muted)
-		spacer(c, 5)
+		ui.Text(label).Style(s.FontSize(10.5), s.FontWeight(700), s.LetterSpacing(0.5), s.TextColor(p.Muted))
+		spacer(5)
 		input()
 	})
 	return field
 }
 
 // dialogButton 是抽屉里的无底色文字按钮。
-func dialogButton(c *ui.Context, p Palette, label string, onClick func()) ui.Element {
-	b := ui.ButtonBase(c).Height(38).Padding(0, 14).Radius(10).
-		Cursor(ui.CursorPointer).OnClick(onClick)
-	if b.Hovered() {
-		b.Background(p.SurfaceHover)
-	}
+func dialogButton(p Palette, label string, onClick func()) ui.Element {
+	b := ui.ButtonBase().Style(s.Height(38), s.Padding(0, 14), s.Radius(10),
+		s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).OnClick(onClick)
 	b.Children(func() {
-		ui.Text(c, label).FontSize(13.5).TextColor(p.Text)
+		ui.Text(label).Style(s.FontSize(13.5), s.TextColor(p.Text))
 	})
 	return b
 }
 
 // dialogIconButton 是抽屉里带图标的描边按钮，图标可以单独着色。
-func dialogIconButton(c *ui.Context, p Palette, iconName string, iconColor ui.Color, label string, onClick func()) ui.Element {
-	b := ui.ButtonBase(c).Height(38).Padding(0, 14).Radius(10).
-		Background(p.Elevated).Border(1, p.Border).Cursor(ui.CursorPointer).OnClick(onClick)
-	if b.Hovered() {
-		b.Background(p.SurfaceHover)
-	}
+func dialogIconButton(p Palette, iconName string, iconColor s.Color, label string, onClick func()) ui.Element {
+	b := ui.ButtonBase().Style(s.Height(38), s.Padding(0, 14), s.Radius(10),
+		s.Background(p.Elevated), s.BorderWidth(1), s.BorderColor(p.Border),
+		s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).OnClick(onClick)
 	b.Children(func() {
-		ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon(iconName)).FontSize(15).TextColor(iconColor)
-			ui.Text(c, label).FontSize(13.5).TextColor(p.Text)
+		ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon(iconName)).Style(s.FontSize(15), s.TextColor(iconColor))
+			ui.Text(label).Style(s.FontSize(13.5), s.TextColor(p.Text))
 		})
 	})
 	return b
 }
 
 // dialogGhostButton 是抽屉里带图标的纯文字按钮，样式同无底色的取消键。
-func dialogGhostButton(c *ui.Context, p Palette, iconName string, iconColor ui.Color, label string, onClick func()) ui.Element {
-	b := ui.ButtonBase(c).Height(38).Padding(0, 14).Radius(10).
-		Cursor(ui.CursorPointer).OnClick(onClick)
-	if b.Hovered() {
-		b.Background(p.SurfaceHover)
-	}
+func dialogGhostButton(p Palette, iconName string, iconColor s.Color, label string, onClick func()) ui.Element {
+	b := ui.ButtonBase().Style(s.Height(38), s.Padding(0, 14), s.Radius(10),
+		s.Cursor(s.CursorPointer), s.Hover(s.Background(p.SurfaceHover))).OnClick(onClick)
 	b.Children(func() {
-		ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon(iconName)).FontSize(15).TextColor(iconColor)
-			ui.Text(c, label).FontSize(13.5).TextColor(p.Text)
+		ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon(iconName)).Style(s.FontSize(15), s.TextColor(iconColor))
+			ui.Text(label).Style(s.FontSize(13.5), s.TextColor(p.Text))
 		})
 	})
 	return b
 }
 
 // primaryDialogButton 是对话框里的主按钮。
-func primaryDialogButton(c *ui.Context, p Palette, label string, onClick func()) ui.Element {
-	b := ui.ButtonBase(c).Height(38).Padding(0, 16).Radius(10).
-		Background(p.Accent).Cursor(ui.CursorPointer).OnClick(onClick)
-	if b.Hovered() {
-		b.Background(ui.Hex("#8b8d38"))
-	}
+func primaryDialogButton(p Palette, label string, onClick func()) ui.Element {
+	b := ui.ButtonBase().Style(s.Height(38), s.Padding(0, 16), s.Radius(10),
+		s.Background(p.Accent), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(s.Hex("#8b8d38")))).OnClick(onClick)
 	b.Children(func() {
-		ui.Text(c, label).FontSize(13.5).TextColor(p.AccentText)
+		ui.Text(label).Style(s.FontSize(13.5), s.TextColor(p.AccentText))
 	})
 	return b
 }

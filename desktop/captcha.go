@@ -5,71 +5,76 @@ import (
 
 	"transok/locales"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const captchaLength = 5
 
 // captchaDrawer 是设置口令的抽屉，5 个格子逐位输入。
-func (a *App) captchaDrawer(c *ui.Context, p Palette) {
-	a.drawer(c, p, &a.captchaOpen, drawerSpec{
+func (a *App) captchaDrawer(p Palette) {
+	a.drawer(p, a.captchaOpen, drawerSpec{
 		icon:        "shield-lock",
-		title:       locales.CaptchaTitle(),
-		description: locales.CaptchaDescription(captchaLength),
+		title:       locales.CaptchaTitle,
+		description: func() string { return locales.CaptchaDescription(captchaLength) },
 		center:      true,
 		body: func() {
-			a.otpBoxes(c, p)
+			a.otpBoxes(p)
 			// 格子里下面留一段空，按钮不至于贴着。
-			spacer(c, 10)
+			spacer(10)
 		},
 		footer: func() {
-			dialogGhostButton(c, p, "refresh", p.Text, locales.CaptchaReset(), a.resetCaptcha)
-			ui.Spacer(c).Grow(1)
-			dialogIconButton(c, p, "check", p.Accent, locales.DialogConfirm(), func() {
+			dialogGhostButton(p, "refresh", p.Text, locales.CaptchaReset(), a.resetCaptcha)
+			ui.Spacer().Style(s.Grow(1))
+			dialogIconButton(p, "check", p.Accent, locales.DialogConfirm(), func() {
 				a.applyCaptcha()
-				a.captchaOpen = false
+				a.captchaOpen.Set(false)
 			})
 		},
 	})
 }
 
-func (a *App) otpBoxes(c *ui.Context, p Palette) {
-	next := -1
-	prev := -1
-	ui.Row(c).Gap(12).Justify(ui.Center).Children(func() {
+func (a *App) otpBoxes(p Palette) {
+	ui.Row().Style(s.Gap(12), s.Justify(s.Center)).Children(func() {
 		for i := 0; i < captchaLength; i++ {
-			box := ui.TextInput(c.Key("otp"+string(rune('0'+i))), &a.captchaDigits[i]).
-				Bind(&a.captchaInputs[i]).Width(46).Height(54).Radius(10).
-				FontSize(18).FontWeight(700).TextAlign(ui.Center).MaxLength(1).
-				Background(p.Surface).Border(1, p.Border)
-			if a.captchaInputs[i].Focused(c) {
-				box.Border(1, p.Accent)
+			i := i
+			box := ui.TextInput(a.captchaDigits[i]).MaxLength(1).Key(otpKey(i)).Style(
+				s.Width(46), s.MinWidth(46), s.Height(54), s.Radius(10),
+				s.FontSize(18), s.FontWeight(700), s.TextAlign(s.Center),
+				s.Background(p.Surface), s.BorderWidth(1), s.BorderColor(p.Border),
+				s.FocusWithin(s.BorderColor(p.Accent)),
+			)
+			if i == 0 {
+				box.AutoFocus()
 			}
-			if box.Changed() && a.captchaDigits[i] != "" {
-				next = i + 1
-			}
-			if box.Changed() && a.captchaDigits[i] == "" && i > 0 {
-				prev = i - 1
-			}
+			box.Ref(&a.captchaInputs[i])
+			box.OnChange(func() {
+				switch {
+				case a.captchaDigits[i].Peek() != "" && i+1 < captchaLength:
+					a.captchaInputs[i+1].Focus()
+				case a.captchaDigits[i].Peek() == "" && i > 0:
+					a.captchaInputs[i-1].Focus()
+				}
+			})
 		}
 	})
-	if a.focusReset {
-		a.focusReset = false
-		a.captchaInputs[0].Focus(c)
-	} else if prev >= 0 {
-		a.captchaInputs[prev].Focus(c)
-	} else if next > 0 && next < captchaLength {
-		a.captchaInputs[next].Focus(c)
-	}
 }
 
 func (a *App) resetCaptcha() {
 	for i := range a.captchaDigits {
-		a.captchaDigits[i] = ""
+		a.captchaDigits[i].Set("")
 	}
-	a.focusReset = true
+	a.captchaInputs[0].Focus()
 }
 
 func joincode(digits []string) string {
 	return strings.Join(digits, "")
+}
+
+func (a *App) joinCode() string {
+	digits := make([]string, captchaLength)
+	for i := range a.captchaDigits {
+		digits[i] = a.captchaDigits[i].Peek()
+	}
+	return joincode(digits)
 }
